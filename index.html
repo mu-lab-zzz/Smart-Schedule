@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>スマートスケジュール (Web版)</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#2F80ED">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="スケジュール">
+    <style>
+        :root {
+            --primary: #2F80ED;
+            --alert: #FF9800;
+            --bg: #f5f7fb;
+            --card: #ffffff;
+            --text: #333333;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0; padding: 0;
+            background-color: var(--bg);
+            color: var(--text);
+        }
+        header {
+            background-color: var(--card);
+            padding: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #e0e0e0;
+            position: sticky; top: 0; z-index: 100;
+        }
+        h1 { margin: 0; font-size: 20px; }
+        .container { padding: 16px; max-width: 600px; margin: 0 auto; }
+
+        /* ── カレンダー ── */
+        .calendar-container {
+            background: var(--card);
+            padding: 16px; border-radius: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            margin-bottom: 16px;
+        }
+        .calendar-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 12px; font-weight: bold;
+        }
+        .calendar-header button {
+            background: none; border: none; font-size: 16px; cursor: pointer; padding: 4px 8px;
+        }
+        .calendar-weekdays {
+            display: grid; grid-template-columns: repeat(7, 1fr);
+            text-align: center; font-size: 12px; color: gray; margin-bottom: 6px;
+        }
+        .calendar-days { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 8px; }
+        .calendar-day {
+            text-align: center; padding: 8px 0; font-size: 14px;
+            position: relative; cursor: pointer; border-radius: 50%;
+            aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+        }
+        .calendar-day.today { background-color: #e3f2fd; font-weight: bold; color: var(--primary); }
+        .calendar-day.selected { background-color: var(--primary); color: white !important; }
+        .event-dot {
+            width: 6px; height: 6px; border-radius: 50%;
+            position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%);
+        }
+        .event-dot.manual { background-color: var(--primary); }
+        .event-dot.ocr    { background-color: #2e7d32; }
+
+        /* ── 予定一覧 ── */
+        .schedule-list { display: flex; flex-direction: column; gap: 12px; }
+        .schedule-item {
+            background: var(--card); padding: 16px; border-radius: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .item-main { display: flex; gap: 12px; align-items: center; }
+        .icon-badge {
+            width: 40px; height: 40px; border-radius: 8px;
+            display: flex; align-items: center; justify-content: center; font-size: 20px;
+        }
+        .source-ocr    { background-color: #e8f5e9; }
+        .source-manual { background-color: #e3f2fd; }
+        .pending-badge {
+            background-color: var(--alert); color: white;
+            padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold;
+        }
+
+        /* ── FAB ── */
+        .fab-group {
+            position: fixed; bottom: 24px; right: 24px;
+            display: flex; flex-direction: column; gap: 12px; z-index: 200;
+        }
+        .fab {
+            width: 56px; height: 56px; border-radius: 50%; border: none;
+            color: white; font-size: 24px; cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .fab-ocr { background-color: #2e7d32; position: relative; }
+        .fab-ocr input[type="file"] {
+            position: absolute; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+        }
+        .fab-manual { background-color: var(--primary); }
+
+        /* ── スクリーン ── */
+        .screen {
+            display: none; position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%; background: var(--bg); overflow-y: auto; z-index: 150;
+        }
+        .screen.active { display: block; }
+        .screen-header {
+            background: var(--card); padding: 16px; border-bottom: 1px solid #e0e0e0;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+
+        /* ── フォーム ── */
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; margin-bottom: 6px; font-weight: bold; font-size: 14px; }
+        .form-group input,
+        .form-group textarea {
+            width: 100%; padding: 12px; border: 1px solid #ccc;
+            border-radius: 8px; box-sizing: border-box; font-size: 16px;
+        }
+        .form-group input[type="checkbox"] { width: auto; margin-right: 8px; transform: scale(1.2); }
+        .btn-submit {
+            width: 100%; padding: 14px; background: var(--primary);
+            color: white; border: none; border-radius: 8px;
+            font-size: 16px; font-weight: bold; cursor: pointer;
+        }
+        .warning-banner {
+            background-color: #fff3e0; border-left: 4px solid var(--alert);
+            padding: 12px; margin-bottom: 16px; border-radius: 4px; font-size: 14px;
+        }
+        .danger-banner {
+            background-color: #ffebee; border-left: 4px solid #f44336;
+            padding: 12px; margin-bottom: 16px; border-radius: 4px;
+            font-size: 13px; color: #c62828;
+        }
+        .loading { text-align: center; padding: 40px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>スマートスケジュール</h1>
+    <button id="btn-open-settings" style="font-size:20px; background:none; border:none; cursor:pointer;">⚙️</button>
+</header>
+
+<div class="container">
+    <div class="calendar-container">
+        <div class="calendar-header">
+            <button id="btn-prev-month">◀</button>
+            <span id="calendar-ym-label"></span>
+            <button id="btn-next-month">▶</button>
+        </div>
+        <div class="calendar-weekdays">
+            <div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div>
+        </div>
+        <div id="calendar-days" class="calendar-days"></div>
+    </div>
+
+    <h3 id="selected-date-title" style="margin:16px 0 8px 0;">予定一覧</h3>
+    <div id="schedule-list" class="schedule-list"></div>
+</div>
+
+<div class="fab-group">
+    <div class="fab fab-ocr">
+        📷
+        <input type="file" id="ocr-file-input" accept="image/*" capture="environment">
+    </div>
+    <button id="btn-manual-add" class="fab fab-manual">＋</button>
+</div>
+
+<!-- 編集スクリーン -->
+<div id="edit-screen" class="screen">
+    <div class="screen-header">
+        <h2 id="screen-title">OCR 抽出結果の確認</h2>
+        <button id="btn-close-edit" style="background:none; border:none; font-size:16px;">キャンセル</button>
+    </div>
+    <div class="container">
+        <div id="ocr-warning" class="warning-banner" style="display:none;">
+            ⚠️ AI解析の信頼度が低い、または時間が不整合です。内容を必ずご確認ください。
+        </div>
+        <!-- formタグを廃止 → divに変更しsubmitをbuttonのclickで処理 -->
+        <div id="schedule-form">
+            <input type="hidden" id="form-id">
+            <input type="hidden" id="form-source">
+            <input type="hidden" id="form-confidence">
+
+            <div class="form-group">
+                <label>タイトル * (20文字以内)</label>
+                <input type="text" id="form-title" required maxlength="20" placeholder="例：会議、打ち合わせ">
+            </div>
+            <div class="form-group">
+                <label>日付 *</label>
+                <input type="date" id="form-date" required>
+            </div>
+            <div class="form-group" style="display:flex; align-items:center;">
+                <input type="checkbox" id="form-allday">
+                <label for="form-allday" style="margin-bottom:0; cursor:pointer;">終日イベント</label>
+            </div>
+            <div id="time-fields-group" class="form-group" style="display:flex; gap:12px;">
+                <div style="flex:1;">
+                    <label>開始時間 *</label>
+                    <input type="time" id="form-starttime">
+                </div>
+                <div style="flex:1;">
+                    <label>終了時間 *</label>
+                    <input type="time" id="form-endtime">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>メモ・補足情報 (整理済み)</label>
+                <textarea id="form-memo" rows="4" placeholder="場所や持参物など"></textarea>
+            </div>
+            <button id="btn-save" class="btn-submit">カレンダーに登録する</button>
+        </div>
+    </div>
+</div>
+
+<!-- ローディングスクリーン -->
+<div id="loading-screen" class="screen" style="background:rgba(255,255,255,0.9);">
+    <div class="container loading">
+        <div style="font-size:40px; margin-bottom:16px;">🧠</div>
+        <p>Gemini LLM 構造化解析中...</p>
+    </div>
+</div>
+
+<!-- 設定スクリーン -->
+<div id="settings-screen" class="screen">
+    <div class="screen-header">
+        <h2>設定</h2>
+        <button id="btn-close-settings" style="background:none; border:none; font-size:16px;">閉じる</button>
+    </div>
+    <div class="container">
+        <div class="danger-banner">
+            <strong>【セキュリティ警告】</strong><br>
+            APIキーはLocalStorageに一時格納されます。本番運用時は必ずバックエンドへロジックを移譲し、クライアント側への露出を防いでください。
+        </div>
+        <h3>Google Gemini API キー設定</h3>
+        <p style="font-size:12px; color:gray;">マルチモーダル（画像認識）に対応したGemini APIキーを入力してください。</p>
+        <div class="form-group">
+            <input type="password" id="api-key-input" placeholder="AIzaSy...">
+        </div>
+        <button id="btn-save-api-key" class="btn-submit" style="background:black;">設定を保存</button>
+    </div>
+</div>
+
+<script>
+// ============================================================
+// === State Layer
+// ============================================================
+const today = new Date();
+let displayYear   = today.getFullYear();
+let displayMonth  = today.getMonth(); // 0-indexed
+let selectedDateStr = toDateStr(today);
+
+// ============================================================
+// === Utility Layer
+// ============================================================
+function toDateStr(d) {
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+/**
+ * 修正①：ISOをUTCとして解釈後+09:00を付ける誤りを廃止
+ * JST文字列はDate.parseに直接渡すと環境依存になるため、
+ * 手動でオフセット補正したUTCタイムスタンプを返す。
+ */
+function toJstIso(dateStr, timeStr) {
+    // dateStr: "YYYY-MM-DD", timeStr: "HH:MM"
+    const [y, mo, d] = dateStr.split('-').map(Number);
+    const [h, mi]    = timeStr.split(':').map(Number);
+    // JSTはUTC+9なのでUTCに変換してDateを作る
+    const utcMs = Date.UTC(y, mo-1, d, h-9, mi, 0);
+    const dt    = new Date(utcMs);
+    // ISO出力はZなのでJSTサフィックスに置換（値はすでにJST基準）
+    return dt.toISOString().replace('Z', '+09:00');
+}
+
+/**
+ * JSTオフセット付きISOから時刻部分(HH:MM)を取得
+ * 例: "2026-06-30T14:00:00+09:00" → "14:00"
+ */
+function isoToTimeLabel(iso) {
+    if (!iso || !iso.includes('T')) return '--:--';
+    return iso.split('T')[1].substring(0, 5);
+}
+
+// ============================================================
+// === Storage Layer
+// ============================================================
+function getSchedules() {
+    // 修正②：JSON.parseにtry/catchを追加してクラッシュ防止
+    try {
+        return JSON.parse(localStorage.getItem('schedules')) || [];
+    } catch (e) {
+        console.error('schedules データが破損しています。リセットします。', e);
+        localStorage.removeItem('schedules');
+        return [];
+    }
+}
+
+function saveSchedules(list) {
+    localStorage.setItem('schedules', JSON.stringify(list));
+}
+
+function deleteScheduleById(id) {
+    saveSchedules(getSchedules().filter(item => item.id !== id));
+}
+
+// ============================================================
+// === Calendar Layer
+// ============================================================
+function moveMonth(offset) {
+    displayMonth += offset;
+    if (displayMonth > 11) { displayMonth = 0; displayYear++; }
+    else if (displayMonth < 0) { displayMonth = 11; displayYear--; }
+    renderCalendar();
+}
+
+function renderCalendar() {
+    document.getElementById('calendar-ym-label').textContent =
+        `${displayYear}年 ${displayMonth + 1}月`;
+
+    const container = document.getElementById('calendar-days');
+    container.innerHTML = '';
+
+    const firstDayIndex = new Date(displayYear, displayMonth, 1).getDay();
+    const lastDay       = new Date(displayYear, displayMonth + 1, 0).getDate();
+    const schedules     = getSchedules();
+    const todayStr      = toDateStr(today);
+
+    for (let i = 0; i < firstDayIndex; i++) {
+        container.appendChild(document.createElement('div'));
+    }
+
+    for (let day = 1; day <= lastDay; day++) {
+        const dateStr = `${displayYear}-${String(displayMonth+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+        const dayDiv  = document.createElement('div');
+        dayDiv.classList.add('calendar-day');
+        dayDiv.textContent = day;
+
+        if (dateStr === todayStr)      dayDiv.classList.add('today');
+        if (dateStr === selectedDateStr) dayDiv.classList.add('selected');
+
+        const dayEvents = schedules.filter(s => s.startDateTime.startsWith(dateStr));
+        if (dayEvents.length > 0) {
+            const dot = document.createElement('div');
+            dot.classList.add('event-dot', dayEvents.some(e => e.source === 'ocr') ? 'ocr' : 'manual');
+            dayDiv.appendChild(dot);
+        }
+
+        // 修正③：onclick属性ではなくaddEventListenerで登録（HTMLインジェクション経路を排除）
+        dayDiv.addEventListener('click', () => {
+            selectedDateStr = dateStr;
+            renderCalendar();
+            renderScheduleList();
+        });
+
+        container.appendChild(dayDiv);
+    }
+}
+
+// ============================================================
+// === Schedule List Layer
+// ============================================================
+function renderScheduleList() {
+    const listEl = document.getElementById('schedule-list');
+    document.getElementById('selected-date-title').textContent =
+        `${selectedDateStr} の予定一覧`;
+
+    const schedules = getSchedules()
+        .filter(item => item.startDateTime.startsWith(selectedDateStr))
+        .sort((a, b) => a.startDateTime.localeCompare(b.startDateTime));
+
+    if (schedules.length === 0) {
+        listEl.innerHTML = '<p style="text-align:center; color:gray; padding:20px;">この日の予定はありません。</p>';
+        return;
+    }
+
+    // 修正④：innerHTML+onclick属性の組み合わせを廃止
+    // → DOM生成 + addEventListener でイベント登録
+    listEl.innerHTML = '';
+    schedules.forEach(item => {
+        const timeLabel = item.allDay
+            ? '終日'
+            : `${isoToTimeLabel(item.startDateTime)} - ${isoToTimeLabel(item.endDateTime)}`;
+        const isPending = item.confidence !== undefined && item.confidence < 0.5;
+
+        const el = document.createElement('div');
+        el.className = 'schedule-item';
+        el.innerHTML = `
+            <div class="item-main">
+                <div class="icon-badge ${item.source === 'ocr' ? 'source-ocr' : 'source-manual'}">
+                    ${item.source === 'ocr' ? '📷' : '✍️'}
+                </div>
+                <div>
+                    <div style="font-weight:bold;">${escapeHtml(item.title) || '(無題)'}</div>
+                    <div style="font-size:14px; color:gray;">${escapeHtml(timeLabel)}</div>
+                </div>
+            </div>
+            <div>
+                ${isPending ? '<span class="pending-badge">要確認</span>' : ''}
+                <button class="btn-delete" data-id="${escapeHtml(item.id)}"
+                    style="background:none; border:none; color:red; margin-left:8px; cursor:pointer;">🗑️</button>
+            </div>
+        `;
+
+        el.querySelector('.btn-delete').addEventListener('click', () => {
+            if (confirm('この予定を削除しますか？')) {
+                deleteScheduleById(item.id);
+                renderCalendar();
+                renderScheduleList();
+            }
+        });
+
+        listEl.appendChild(el);
+    });
+}
+
+// ============================================================
+// === Form / Screen Layer
+// ============================================================
+function switchScreen(id)  { document.getElementById(id).classList.add('active'); }
+function closeScreen(id)   { document.getElementById(id).classList.remove('active'); }
+
+function toggleAllDayFields() {
+    const isAllDay  = document.getElementById('form-allday').checked;
+    const group     = document.getElementById('time-fields-group');
+    const startInput = document.getElementById('form-starttime');
+    const endInput   = document.getElementById('form-endtime');
+    group.style.opacity = isAllDay ? '0.5' : '1';
+    startInput.required  = !isAllDay;
+    endInput.required    = !isAllDay;
+}
+
+function openManualInput() {
+    document.getElementById('screen-title').textContent = '予定の手動追加';
+    document.getElementById('form-id').value         = crypto.randomUUID();
+    document.getElementById('form-source').value     = 'manual';
+    document.getElementById('form-confidence').value = '1.0';
+    document.getElementById('form-title').value      = '';
+    document.getElementById('form-date').value       = selectedDateStr;
+    document.getElementById('form-starttime').value  = '12:00';
+    document.getElementById('form-endtime').value    = '13:00';
+    document.getElementById('form-allday').checked   = false;
+    document.getElementById('form-memo').value       = '';
+    document.getElementById('ocr-warning').style.display = 'none';
+    toggleAllDayFields();
+    switchScreen('edit-screen');
+}
+
+function saveSchedule() {
+    const dateInput = document.getElementById('form-date').value;
+    if (!dateInput) { alert('日付を入力してください。'); return; }
+
+    const isAllDay  = document.getElementById('form-allday').checked;
+    const titleVal  = document.getElementById('form-title').value.trim();
+    if (!titleVal)  { alert('タイトルを入力してください。'); return; }
+
+    let startIso, endIso;
+    if (isAllDay) {
+        startIso = toJstIso(dateInput, '00:00');
+        endIso   = toJstIso(dateInput, '23:59');
+    } else {
+        const startTime = document.getElementById('form-starttime').value;
+        const endTime   = document.getElementById('form-endtime').value;
+        if (!startTime || !endTime) { alert('開始・終了時間を入力してください。'); return; }
+        startIso = toJstIso(dateInput, startTime);
+        endIso   = toJstIso(dateInput, endTime);
+    }
+
+    // クライアント側最終バリデーション
+    if (Date.parse(startIso) >= Date.parse(endIso)) {
+        alert('エラー: 終了時間は開始時間より後の時刻を指定してください。');
+        return;
+    }
+
+    const schedules    = getSchedules();
+    const currentId    = document.getElementById('form-id').value;
+    const existingIdx  = schedules.findIndex(item => item.id === currentId);
+    const nowTs        = Date.now();
+
+    const target = {
+        id:            currentId,
+        title:         titleVal,
+        startDateTime: startIso,
+        endDateTime:   endIso,
+        allDay:        isAllDay,
+        confidence:    parseFloat(document.getElementById('form-confidence').value) || 1.0,
+        memo:          document.getElementById('form-memo').value,
+        source:        document.getElementById('form-source').value,
+        createdAt:     existingIdx !== -1 ? schedules[existingIdx].createdAt : nowTs,
+        updatedAt:     nowTs,
+    };
+
+    if (existingIdx !== -1) schedules[existingIdx] = target;
+    else schedules.push(target);
+    saveSchedules(schedules);
+
+    selectedDateStr = dateInput;
+    const parsedDate = new Date(dateInput + 'T12:00:00');
+    displayYear  = parsedDate.getFullYear();
+    displayMonth = parsedDate.getMonth();
+
+    closeScreen('edit-screen');
+    renderCalendar();
+    renderScheduleList();
+}
+
+// ============================================================
+// === Validation Layer
+// ============================================================
+function validateOcrOutput(data) {
+    if (!data || typeof data !== 'object') {
+        throw new Error('返却されたデータが有効なJSONオブジェクトではありません。');
+    }
+
+    const isoRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/;
+    if (!data.startDateTime || !isoRegex.test(data.startDateTime)) {
+        data.startDateTime = `${selectedDateStr}T10:00:00+09:00`;
+        data.confidence    = 0.3;
+    }
+    if (!data.endDateTime || !isoRegex.test(data.endDateTime)) {
+        data.endDateTime = `${selectedDateStr}T11:00:00+09:00`;
+        data.confidence  = 0.3;
+    }
+
+    const startTs = Date.parse(data.startDateTime);
+    const endTs   = Date.parse(data.endDateTime);
+
+    if (isNaN(startTs) || isNaN(endTs) || startTs >= endTs) {
+        // 修正⑤：UTC→JSTへの誤変換を廃止。タイムスタンプ操作で正しく1時間後を算出
+        const fixedStart = isNaN(startTs)
+            ? Date.parse(`${selectedDateStr}T10:00:00+09:00`)
+            : startTs;
+        const fixedEnd   = fixedStart + 60 * 60 * 1000;
+        // fixedEndはUTCミリ秒。+09:00表記で出力するために手動フォーマット
+        const d = new Date(fixedEnd);
+        const pad = n => String(n).padStart(2, '0');
+        // Dateオブジェクトに+09:00を加味して時刻を取り出す
+        const jstOffset = 9 * 60 * 60 * 1000;
+        const jstD = new Date(fixedEnd + jstOffset);
+        data.endDateTime =
+            `${jstD.getUTCFullYear()}-${pad(jstD.getUTCMonth()+1)}-${pad(jstD.getUTCDate())}` +
+            `T${pad(jstD.getUTCHours())}:${pad(jstD.getUTCMinutes())}:00+09:00`;
+        data.confidence = 0.2;
+    }
+
+    if (data.title && data.title.length > 20) {
+        data.title = data.title.substring(0, 20);
+    }
+
+    return data;
+}
+
+// ============================================================
+// === OCR Layer
+// ============================================================
+async function handleOcrAction(file) {
+    const apiKey = localStorage.getItem('GOOGLE_API_KEY');
+    if (!apiKey) {
+        alert('先に右上の設定(⚙️)からGemini APIキーを設定してください。');
+        return;
+    }
+
+    switchScreen('loading-screen');
+    // 修正⑥：ローディング画面を確実に描画させるため1フレーム譲る
+    await new Promise(r => setTimeout(r, 0));
+
+    try {
+        const raw       = await callGeminiStructuredOcr(file, apiKey);
+        const validated = validateOcrOutput(raw);
+        parseAndOpenOcrResult(validated);
+    } catch (err) {
+        console.error('OCR Layer Error:', err);
+        alert('LLM構造化解析に失敗しました。手動入力画面へ誘導します。\n理由: ' + err.message);
+        fallbackToManualInput();
+    } finally {
+        closeScreen('loading-screen');
+    }
+}
+
+function fallbackToManualInput() {
+    openManualInput();
+    document.getElementById('screen-title').textContent = '予定の補正入力 (解析エラーフォールバック)';
+    document.getElementById('ocr-warning').style.display = 'block';
+    document.getElementById('form-confidence').value = '0.0';
+}
+
+function parseAndOpenOcrResult(data) {
+    const startIso  = data.startDateTime;
+    const date      = startIso.split('T')[0];
+    const startTime = isoToTimeLabel(startIso);
+    const endTime   = isoToTimeLabel(data.endDateTime);
+
+    document.getElementById('screen-title').textContent    = 'OCR 抽出結果の確認';
+    document.getElementById('form-id').value               = crypto.randomUUID();
+    document.getElementById('form-source').value           = 'ocr';
+    document.getElementById('form-confidence').value       = data.confidence ?? 1.0;
+    document.getElementById('form-title').value            = data.title || '';
+    document.getElementById('form-date').value             = date;
+    document.getElementById('form-starttime').value        = startTime;
+    document.getElementById('form-endtime').value          = endTime;
+    document.getElementById('form-allday').checked         = data.allDay || false;
+    document.getElementById('form-memo').value             = data.memo || '';
+
+    const isPending = (data.confidence !== undefined && data.confidence < 0.5) || !data.title;
+    document.getElementById('ocr-warning').style.display  = isPending ? 'block' : 'none';
+
+    toggleAllDayFields();
+    switchScreen('edit-screen');
+}
+
+// ============================================================
+// === API Layer
+// ============================================================
+async function callGeminiStructuredOcr(file, apiKey) {
+    const base64Image = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result.split(',')[1]);
+        reader.onerror  = () => reject(new Error('画像の読み込みに失敗しました。'));
+        reader.readAsDataURL(file);
+    });
+
+    const prompt = `Analyze this image and extract schedule events. Return a single JSON object matching this schema. If date/time is unknown, reduce confidence to under 0.5. Max title length is 20 chars. Output MUST be valid raw JSON only.
+
+Schema:
+{
+  "title": "string",
+  "startDateTime": "string (ISO8601 format, e.g. 2026-06-30T14:00:00+09:00)",
+  "endDateTime": "string (ISO8601 format, e.g. 2026-06-30T15:00:00+09:00)",
+  "allDay": boolean,
+  "confidence": number (0.0 to 1.0),
+  "memo": "string (cleaned metadata without noise)"
+}`;
+
+    const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+        {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                contents: [{
+                    parts: [
+                        { text: prompt },
+                        { inlineData: { mimeType: file.type, data: base64Image } }
+                    ]
+                }],
+                generationConfig: { responseMimeType: 'application/json' }
+            })
+        }
+    );
+
+    if (!response.ok) {
+        throw new Error(`HTTPエラー: ステータスコード ${response.status}`);
+    }
+
+    const data = await response.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('Geminiのレスポンス構造からテキストを抽出できませんでした。');
+
+    return JSON.parse(text);
+}
+
+// ============================================================
+// === Update Banner
+// ============================================================
+function showUpdateBanner() {
+    const banner = document.createElement('div');
+    banner.id = 'update-banner';
+    banner.style.cssText = `
+        position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%);
+        background: #333; color: #fff; padding: 12px 20px; border-radius: 8px;
+        font-size: 14px; z-index: 9999; display: flex; gap: 12px; align-items: center;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    `;
+    banner.innerHTML = `
+        <span>🔄 新バージョンが利用可能です</span>
+        <button onclick="navigator.serviceWorker.getRegistration().then(r=>r&&r.waiting&&r.waiting.postMessage({type:'SKIP_WAITING'}))"
+            style="background:#2F80ED; color:#fff; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; font-size:13px;">
+            更新する
+        </button>
+    `;
+    document.body.appendChild(banner);
+}
+
+// ============================================================
+// === Bootstrap（addEventListener統一）
+// ============================================================
+document.addEventListener('DOMContentLoaded', () => {
+    // ナビゲーション
+    document.getElementById('btn-open-settings').addEventListener('click', () => switchScreen('settings-screen'));
+    document.getElementById('btn-close-settings').addEventListener('click', () => closeScreen('settings-screen'));
+    document.getElementById('btn-close-edit').addEventListener('click', () => closeScreen('edit-screen'));
+
+    // カレンダー
+    document.getElementById('btn-prev-month').addEventListener('click', () => moveMonth(-1));
+    document.getElementById('btn-next-month').addEventListener('click', () => moveMonth(1));
+
+    // 予定追加
+    document.getElementById('btn-manual-add').addEventListener('click', openManualInput);
+    document.getElementById('btn-save').addEventListener('click', saveSchedule);
+
+    // 終日チェック
+    document.getElementById('form-allday').addEventListener('change', toggleAllDayFields);
+
+    // OCRファイル選択
+    document.getElementById('ocr-file-input').addEventListener('change', async (e) => {
+        if (!e.target.files || e.target.files.length === 0) return;
+        const file = e.target.files[0];
+        await handleOcrAction(file);
+        e.target.value = ''; // 同じファイルの再選択を可能にする
+    });
+
+    // API設定保存
+    document.getElementById('btn-save-api-key').addEventListener('click', () => {
+        const key = document.getElementById('api-key-input').value.trim();
+        localStorage.setItem('GOOGLE_API_KEY', key);
+        alert('APIキーを保存しました。');
+        closeScreen('settings-screen');
+    });
+
+    // APIキーを設定欄に反映
+    document.getElementById('api-key-input').value = localStorage.getItem('GOOGLE_API_KEY') || '';
+
+    // 初期描画
+    renderCalendar();
+    renderScheduleList();
+
+    // ── Service Worker 登録 ──────────────────────────────
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js')
+            .then(reg => {
+                console.log('[SW] 登録完了:', reg.scope);
+
+                // 新バージョンのSWが待機中なら更新バナーを表示
+                reg.addEventListener('updatefound', () => {
+                    const newWorker = reg.installing;
+                    newWorker.addEventListener('statechange', () => {
+                        if (
+                            newWorker.state === 'installed' &&
+                            navigator.serviceWorker.controller
+                        ) {
+                            showUpdateBanner();
+                        }
+                    });
+                });
+            })
+            .catch(err => console.error('[SW] 登録失敗:', err));
+
+        // SWが更新されたらページをリロード
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            window.location.reload();
+        });
+    }
+});
+</script>
+</body>
+</html>
